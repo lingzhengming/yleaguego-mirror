@@ -1,0 +1,15 @@
+{
+  "generatedAt": "2026-12-20T11:28:11.435Z",
+  "sourceRev": 508,
+  "publicHash": "e6a7faf13f39753fa56afd5530b717dd4987cd63dd84a4ac50a559f74059009d",
+  "keys": [
+    "mahjong_v1_blank_141a",
+    "mahjong_game_event_details_v1_blank_141a",
+    "mahjong_game_notes_v1_blank_141a",
+    "mahjong_yakuman_v1_blank_141a",
+    "mahjong_player_roster_v1_blank_141a",
+    "mahjong_seasons_v1_blank_141a",
+    "mahjong_placement_config_141a_blank",
+    "mahjong_rules_content_v142_blank"
+  ]
+}
