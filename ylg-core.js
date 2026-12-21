@@ -164,10 +164,15 @@
     });
     return out.sort(function (a, b) { return a.id - b.id; });
   }
-  function nextPlayerId(roster) {
+  function nextPlayerId(roster, visits) {
     var max = 0;
     (roster || []).forEach(function (item) {
       var id = Number(item && item.id);
+      if (Number.isInteger(id) && id > max) max = id;
+    });
+    var visitList = Array.isArray(visits) ? visits : readJSON(null, KEYS.visits, []);
+    (Array.isArray(visitList) ? visitList : []).forEach(function (v) {
+      var id = Number(v && v.playerId);
       if (Number.isInteger(id) && id > max) max = id;
     });
     return max + 1;
@@ -214,6 +219,68 @@
       out.push(normalized);
     });
     return out.sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+  }
+  function sanitizeRuleHtml(html) {
+    var src = String(html == null ? '' : html);
+    if (!src) return '';
+    if (typeof document !== 'undefined' && document && typeof document.createElement === 'function') {
+      var tpl = document.createElement('template');
+      tpl.innerHTML = src;
+      var allowedTags = {
+        P: 1, BR: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, DEL: 1, SUB: 1, SUP: 1,
+        H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1,
+        UL: 1, OL: 1, LI: 1, BLOCKQUOTE: 1, PRE: 1, CODE: 1, HR: 1,
+        DIV: 1, SPAN: 1, A: 1,
+        TABLE: 1, THEAD: 1, TBODY: 1, TFOOT: 1, TR: 1, TH: 1, TD: 1, CAPTION: 1
+      };
+      var dropWithContent = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, SVG: 1, MATH: 1, TEMPLATE: 1, NOSCRIPT: 1 };
+      var walk = function (node) {
+        var child = node.firstChild;
+        while (child) {
+          var next = child.nextSibling;
+          if (child.nodeType === 1) {
+            var tag = child.tagName.toUpperCase();
+            if (dropWithContent[tag]) {
+              node.removeChild(child);
+            } else if (!allowedTags[tag]) {
+              walk(child);
+              while (child.firstChild) node.insertBefore(child.firstChild, child);
+              node.removeChild(child);
+            } else {
+              var attrs = Array.prototype.slice.call(child.attributes || []);
+              attrs.forEach(function (a) {
+                var name = a.name.toLowerCase();
+                if (tag === 'A' && (name === 'href' || name === 'title' || name === 'target' || name === 'rel')) {
+                  if (name === 'href') {
+                    var href = String(a.value || '').trim();
+                    if (!/^(https?:|mailto:|#|\/)/i.test(href)) child.removeAttribute(a.name);
+                  }
+                } else if ((tag === 'TD' || tag === 'TH') && (name === 'colspan' || name === 'rowspan')) {
+                  if (!/^\d+$/.test(String(a.value || '').trim())) child.removeAttribute(a.name);
+                } else if (name === 'class') {
+                  child.setAttribute('class', String(a.value || '').replace(/[^a-zA-Z0-9_\-\s]/g, ''));
+                } else {
+                  child.removeAttribute(a.name);
+                }
+              });
+              if (tag === 'A' && child.getAttribute('target') === '_blank') {
+                child.setAttribute('rel', 'noopener noreferrer');
+              }
+              walk(child);
+            }
+          } else if (child.nodeType === 8) {
+            node.removeChild(child);
+          }
+          child = next;
+        }
+      };
+      walk(tpl.content);
+      return tpl.innerHTML;
+    }
+    return src
+      .replace(/<\s*(script|style|iframe|object|embed|svg)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/javascript\s*:/gi, '');
   }
   function normalizeRules(raw) {
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -358,6 +425,7 @@
                 st.tierIndex = newIndex;
                 event = { type: type, name: name, from: oldTier2, to: RIICHI_RANKS[newIndex], date: g.date, day: g.day, gameId: g.id, n: n, sum: sum, average: average, detail: type === 'promote' ? '最近 ' + n + ' 个半庄顺位和 S=' + sum + ' ≤ ' + cfg.up + '（平均顺位 ' + average.toFixed(2) + '），达到升段要求' : '最近 ' + n + ' 个半庄顺位和 S=' + sum + ' ≥ ' + cfg.down + '（平均顺位 ' + average.toFixed(2) + '），触发降段' };
                 st.window = []; st.cycleN = 0; st.cycleS = 0;
+                if (oldIndex === 15 && type === 'demote') { st.tenN = 0; st.tenS = 0; }
               }
               st.protect = false;
             } else if (st.tierIndex < 16 && cfg.up !== null) {
@@ -394,7 +462,7 @@
   }
 
   function buildLadder(games) {
-    var sorted = games.slice().sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+    var sorted = games.slice().sort(function (a, b) { return (Number(a.t) || 0) - (Number(b.t) || 0) || (Number(a.id) || 0) - (Number(b.id) || 0); });
     var st = Object.create(null), hist = Object.create(null);
     sorted.forEach(function (g) {
       var arr = (g.arr || []).filter(function (p) { return p && p.name && isFinite(+p.score); });
@@ -404,7 +472,8 @@
       var avg = Math.max(LADDER_START, ordered.reduce(function (s, p) { return s + st[p.name].r; }, 0) / n);
       ordered.forEach(function (p, place) {
         var o = st[p.name]; var pp = 30 - 60 * place / (n - 1);
-        o.r += 0.2 * (pp + (avg - o.r) / 40); o.n++; o.rs += place + 1; o.net += (+p.score) - 25000;
+        var rawPts = isFinite(+p.pts) ? +p.pts : 25000;
+        o.r += 0.2 * (pp + (avg - o.r) / 40); o.n++; o.rs += place + 1; o.net += rawPts - 25000;
         if (place === 0) o.top++; if (place === n - 1) o.last++;
         (hist[p.name] || (hist[p.name] = [])).push(o.r);
       });
@@ -418,12 +487,21 @@
 
   function loadState(ls) {
     var storage = getStorage(ls);
-    var rawLines = normalizeLegacyGameDates(readJSON(storage, KEYS.games, []));
-    if (!Array.isArray(rawLines)) rawLines = [];
+    var originalLines = readJSON(storage, KEYS.games, []);
+    if (!Array.isArray(originalLines)) originalLines = [];
+    var rawLines = normalizeLegacyGameDates(originalLines);
     var roster = normalizePlayerRoster(readJSON(storage, KEYS.roster, []));
     var seasons = normalizeSeasons(readJSON(storage, KEYS.seasons, []));
-    var details = cleanObject(readJSON(storage, KEYS.details, {}));
-    var notes = cleanObject(readJSON(storage, KEYS.notes, {}));
+    var details = Object.assign({}, cleanObject(readJSON(storage, KEYS.details, {})));
+    var notes = Object.assign({}, cleanObject(readJSON(storage, KEYS.notes, {})));
+    originalLines.forEach(function (orig, idx) {
+      var oldKey = typeof orig === 'string' ? orig.trim() : '';
+      var newKey = typeof rawLines[idx] === 'string' ? rawLines[idx].trim() : '';
+      if (oldKey && newKey && oldKey !== newKey) {
+        if (!hasOwn(details, newKey) && hasOwn(details, oldKey)) details[newKey] = details[oldKey];
+        if (!hasOwn(notes, newKey) && hasOwn(notes, oldKey)) notes[newKey] = notes[oldKey];
+      }
+    });
     var yakumans = normalizeYakumanDates(readJSON(storage, KEYS.yakumans, []));
     var config = parsePlacementConfig(readJSON(storage, KEYS.placement, null));
     var rules = normalizeRules(readJSON(storage, KEYS.rules, {}));
@@ -462,11 +540,12 @@
     var gamesOut = games.map(function (g) {
       var line = String(rawLineBySrc[g.src] || '').trim();
       var det = (state.details || {})[line] || {};
+      var detSeats = det && (det.seatOrder || det.players || (det[0] && (det[0].seatOrder || det[0].players)));
       var arr = g.arr.map(function (p) {
         var r = (rankAtGame[g.id] && rankAtGame[g.id][p.name]) || {};
         return Object.assign({}, p, { tier: r.tier || '新人', event: r.event || null });
       });
-      return Object.assign({}, g, { line: line, note: (state.notes || {})[line] || '', seatOrder: Array.isArray(det.seatOrder) ? det.seatOrder.slice() : null, initialDealer: det.initialDealer === undefined || det.initialDealer === null ? null : det.initialDealer, arr: arr });
+      return Object.assign({}, g, { line: line, note: (state.notes || {})[line] || '', seatOrder: Array.isArray(detSeats) ? detSeats.slice() : null, initialDealer: det.initialDealer === undefined || det.initialDealer === null ? null : det.initialDealer, arr: arr });
     });
     var athletes = buildRankForGames(games).map(function (x, i) { return Object.assign({}, x, { rank: i + 1, tier: (currentRankByPlayer[x.name] || { tier: '新人' }).tier }); });
     var ladder = buildLadder(games).map(function (x) { return Object.assign({}, x, { tier: (currentRankByPlayer[x.name] || { tier: '新人' }).tier }); });
@@ -503,7 +582,7 @@
     dateParts: dateParts, parseTime: parseTime, localDay: localDay, validDate: validDate,
     normalizeLegacyGameDates: normalizeLegacyGameDates, normalizeYakumanDates: normalizeYakumanDates,
     normalizePlayerRoster: normalizePlayerRoster, nextPlayerId: nextPlayerId, normalizeSeasons: normalizeSeasons, normalizePendingGames: normalizePendingGames,
-    normalizeRules: normalizeRules, parsePlacementConfig: parsePlacementConfig,
+    normalizeRules: normalizeRules, sanitizeRuleHtml: sanitizeRuleHtml, parsePlacementConfig: parsePlacementConfig,
     validateRecordLine: validateRecordLine, validateRawLines: validateRawLines, validateNewScoreEntry: validateNewScoreEntry,
     placementScore: placementScore, isExpectedPointTotal: isExpectedPointTotal,
     getRankStageConfig: getRankStageConfig, getNewcomerPlacementTierIndex: getNewcomerPlacementTierIndex,

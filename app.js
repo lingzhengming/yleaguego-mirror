@@ -10,17 +10,29 @@ if (window.YLG_FEATURES) D.features = window.YLG_FEATURES;
   var fmtPt = function (n) { n = num(n); return (n > 0 ? '+' : '') + n.toFixed(1); };
   var fmtPct = function (n, d) { return num(n).toFixed(d == null ? 1 : d) + '%'; };
   var signCls = function (n) { return num(n) >= 0 ? 'pos' : 'neg'; };
-var NOW = new Date();
-var TODAY = NOW.getFullYear() + '-' + String(NOW.getMonth() + 1).padStart(2, '0') + '-' + String(NOW.getDate()).padStart(2, '0');
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function currentMonthStr() { return todayStr().slice(0, 7); }
+  function dayStartMs(iso) {
+    var p = window.YLG_CORE && window.YLG_CORE.dateParts ? window.YLG_CORE.dateParts(String(iso || '')) : null;
+    if (p) return new Date(p.year, p.month - 1, p.day).getTime();
+    var d = new Date(String(iso || '') + 'T00:00:00');
+    return isFinite(d.getTime()) ? d.getTime() : 0;
+  }
+  function firstChar(s) {
+    var arr = Array.from(String(s || ''));
+    return arr.length ? arr[0] : '?';
+  }
   var DAY = 86400000;
-  var GAMES = D.games.slice().sort(function (a, b) { return (a.t || 0) - (b.t || 0) || (a.id || 0) - (b.id || 0); });
-  var ATH = D.athletes;
-  var ATH_BY_NAME = {};
+  var GAMES = (D.games || []).slice().sort(function (a, b) { return (a.t || 0) - (b.t || 0) || (a.id || 0) - (b.id || 0); });
+  var ATH = D.athletes || [];
+  var ATH_BY_NAME = Object.create(null);
   ATH.forEach(function (a) { ATH_BY_NAME[a.name] = a; });
-  var ROSTER_BY_NAME = {};
-  D.roster.forEach(function (r) { ROSTER_BY_NAME[r.name] = r; });
-  var SEASON_NOW = D.summary.season;
-  var CURRENT_MONTH = TODAY.slice(0, 7);
+  var ROSTER_BY_NAME = Object.create(null);
+  (D.roster || []).forEach(function (r) { ROSTER_BY_NAME[r.name] = r; });
+  var SEASON_NOW = D.summary && D.summary.season ? D.summary.season : null;
   var VIEWS = [
     { id: 'home', nav: '主页', label: '主页' },
     { id: 'rank', nav: '总积分', label: '总积分榜' },
@@ -89,24 +101,29 @@ function toggleTheme() {
   }
   function quickRange(kind) {
     if (kind === 'all') return { from: '', to: '' };
-    if (kind === 'month') return { from: CURRENT_MONTH + '-01', to: TODAY };
+    var today = todayStr();
+    if (kind === 'month') return { from: today.slice(0, 7) + '-01', to: today };
     var days = kind === '7' ? 6 : 29;
-    var d = new Date(NOW.getTime() - days * DAY);
-    return { from: dateStr(d), to: TODAY };
+    var d = new Date(dayStartMs(today) - days * DAY);
+    return { from: dateStr(d), to: today };
   }
   function filterByRange(games, from, to) {
     return games.filter(function (g) { return (!from || g.day >= from) && (!to || g.day <= to); });
   }
   function seasonCalc(s) {
-    var start = new Date(s.start + 'T00:00:00');
-    var end = new Date(s.end + 'T00:00:00');
-    var total = Math.round((end - start) / DAY) + 1;
-    var elapsed = Math.max(0, Math.min(total, Math.round((NOW - start) / DAY) + 1));
+    if (!s || !s.start || !s.end) return { total: 0, elapsed: 0, left: 0, progress: 0 };
+    var startMs = dayStartMs(s.start);
+    var endMs = dayStartMs(s.end);
+    var todayMs = dayStartMs(todayStr());
+    var total = Math.max(1, Math.round((endMs - startMs) / DAY) + 1);
+    var elapsed = todayMs < startMs ? 0 : Math.min(total, Math.round((todayMs - startMs) / DAY) + 1);
     return { total: total, elapsed: elapsed, left: total - elapsed, progress: Math.round(elapsed / total * 100) };
   }
   function seasonStatus(s) {
-    if (TODAY < s.start) return '未开始';
-    if (TODAY > s.end) return '已结束';
+    if (!s || !s.start || !s.end) return '未设置';
+    var today = todayStr();
+    if (today < s.start) return '未开始';
+    if (today > s.end) return '已结束';
     return '进行中';
   }
   function monthLabel(key) {
@@ -130,7 +147,7 @@ function toggleTheme() {
     return D.yakumans.filter(function (y) { return (y.game != null && String(y.game) === String(g.id)) || (y.line && y.line === g.line); });
   }
   function recentRanks() {
-    var m = {};
+    var m = Object.create(null);
     GAMES.forEach(function (g) {
       g.arr.forEach(function (p, i) {
         (m[p.name] || (m[p.name] = [])).push({ rank: i + 1, date: g.date });
@@ -140,7 +157,7 @@ function toggleTheme() {
     return m;
   }
   function lastDates() {
-    var m = {};
+    var m = Object.create(null);
     GAMES.forEach(function (g) { g.arr.forEach(function (p) { m[p.name] = g.date; }); });
     return m;
   }
@@ -148,7 +165,7 @@ function toggleTheme() {
   var LASTDATE = lastDates();
 
   function computeStandings(games) {
-    var m = {};
+    var m = Object.create(null);
     games.forEach(function (g) {
       g.arr.forEach(function (p, idx) {
         if (!p || !p.name) return;
@@ -165,12 +182,12 @@ function toggleTheme() {
       var sumRank = x.r.reduce(function (s, v, i) { return s + v * (i + 1); }, 0);
       var avgPts = x.pts.reduce(function (a, b) { return a + b; }, 0);
       return {
-        name: x.name, tier: x.tier, n: n, score: +x.score.toFixed(1), ranks: x.r, r: x.r,
-        avgRank: +(sumRank / n).toFixed(2), max: Math.max.apply(null, x.pts), min: Math.min.apply(null, x.pts),
-        avg: Math.round(avgPts / n), firstRate: +(x.r[0] / n * 100).toFixed(1),
-        secondRate: +(x.r[1] / n * 100).toFixed(1), thirdRate: +(x.r[2] / n * 100).toFixed(1),
-        fourthRate: +(x.r[3] / n * 100).toFixed(1), top2Rate: +((x.r[0] + x.r[1]) / n * 100).toFixed(1),
-        top3Rate: +((x.r[0] + x.r[1] + x.r[2]) / n * 100).toFixed(1)
+        name: x.name, tier: x.tier, n: n, score: x.score, ranks: x.r, r: x.r,
+        avgRank: sumRank / n, max: Math.max.apply(null, x.pts), min: Math.min.apply(null, x.pts),
+        avg: avgPts / n, firstRate: x.r[0] / n * 100,
+        secondRate: x.r[1] / n * 100, thirdRate: x.r[2] / n * 100,
+        fourthRate: x.r[3] / n * 100, top2Rate: (x.r[0] + x.r[1]) / n * 100,
+        top3Rate: (x.r[0] + x.r[1] + x.r[2]) / n * 100
       };
     }).sort(function (a, b) { return b.score - a.score || a.avgRank - b.avgRank || a.name.localeCompare(b.name, 'zh-CN'); })
       .map(function (x, i) { x.rank = i + 1; return x; });
@@ -189,21 +206,24 @@ function toggleTheme() {
 
   // ---------- home ----------
   function homeCardsHTML() {
-    var sc = seasonCalc(SEASON_NOW);
-    var seasonGames = GAMES.filter(function (g) { return g.day >= SEASON_NOW.start && g.day <= SEASON_NOW.end; }).length;
+    var curMonth = currentMonthStr();
+    var sc = SEASON_NOW ? seasonCalc(SEASON_NOW) : { total: 0, elapsed: 0, left: 0, progress: 0 };
+    var seasonGames = SEASON_NOW ? GAMES.filter(function (g) { return g.day >= SEASON_NOW.start && g.day <= SEASON_NOW.end; }).length : GAMES.length;
     var top3 = ATH.slice(0, 3);
-    var ladder3 = D.ladder.slice(0, 3);
-    var monthRows = computeStandings(GAMES.filter(function (g) { return g.month === CURRENT_MONTH; }));
-    var latestYk = D.yakumans.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); })[0];
+    var ladder3 = (D.ladder || []).slice(0, 3);
+    var monthRows = computeStandings(GAMES.filter(function (g) { return g.month === curMonth; }));
+    var latestYk = (D.yakumans || []).slice().sort(function (a, b) { return dayStartMs(b.date) - dayStartMs(a.date); })[0];
     var latestGame = GAMES[GAMES.length - 1];
-    var roster = ATH.slice(0, 8).map(function (a) { return '<span>' + esc(a.name) + '</span>'; }).join('') + (ATH.length > 8 ? '<span>+' + (ATH.length - 8) + '</span>' : '');
+    var rosterList = (D.roster && D.roster.length ? D.roster : ATH);
+    var roster = rosterList.slice(0, 8).map(function (a) { return '<span>' + esc(a.name) + '</span>'; }).join('') + (rosterList.length > 8 ? '<span>+' + (rosterList.length - 8) + '</span>' : '');
+    var feat = D.features || { version: '3.0', headline: '版本特性', groups: [] };
 
     return '<a class="hcard span-7" href="#season" data-goto="season">' +
       '<div class="hc-head"><span class="hc-label">赛季进度</span><span class="hc-arrow">查看赛季 →</span></div>' +
-      '<h2 class="hc-title">' + esc(SEASON_NOW.name) + '</h2>' +
+      '<h2 class="hc-title">' + esc(SEASON_NOW ? SEASON_NOW.name : '暂无赛季') + '</h2>' +
       '<div class="hc-big">' + sc.progress + '<small>%</small></div>' +
       '<div class="hc-progress"><i style="width:' + sc.progress + '%"></i></div>' +
-      '<div class="hc-sub">' + SEASON_NOW.start + ' — ' + SEASON_NOW.end + ' · 已进行 ' + sc.elapsed + ' 天 · 还剩 ' + sc.left + ' 天</div>' +
+      '<div class="hc-sub">' + (SEASON_NOW ? (esc(SEASON_NOW.start) + ' — ' + esc(SEASON_NOW.end) + ' · 已进行 ' + sc.elapsed + ' 天 · 还剩 ' + sc.left + ' 天') : '请在管理后台创建赛季') + '</div>' +
       '<div class="hc-minis"><span><b>' + seasonGames + '</b>正式半庄</span><span><b>' + D.summary.players + '</b>位雀士</span><span><b>' + D.summary.yakumans + '</b>座役满</span></div>' +
       '</a>' +
 
@@ -220,16 +240,16 @@ function toggleTheme() {
       '<div class="hc-rows">' + ladder3.map(function (x, i) {
         return '<div class="hc-row"><span class="hc-rank">' + (i + 1) + '</span><span class="hc-name">' + esc(x.name) + '<span class="hc-tier">' + esc(x.tier) + '</span></span><span class="hc-pt">' + Number(x.rate).toFixed(1) + '</span></div>';
       }).join('') + '</div>' +
-      '<div class="hc-foot">' + D.ladder.length + ' 人上榜 · 门槛 5 半庄 · 起始 1000 分</div>' +
+      '<div class="hc-foot">' + (D.ladder || []).length + ' 人上榜 · 门槛 5 半庄 · 起始 1000 分</div>' +
       '</a>' +
 
       '<a class="hcard span-4" href="#month" data-goto="month">' +
       '<div class="hc-head"><span class="hc-label">月度榜单</span><span class="hc-arrow">查看全部 →</span></div>' +
-      '<h2 class="hc-title">' + monthLabel(CURRENT_MONTH) + '</h2>' +
+      '<h2 class="hc-title">' + monthLabel(curMonth) + '</h2>' +
       '<div class="hc-rows">' + monthRows.slice(0, 3).map(function (a) {
         return '<div class="hc-row"><span class="hc-rank">' + a.rank + '</span><span class="hc-name">' + esc(a.name) + '<span class="hc-tier">' + esc(a.tier) + '</span></span><span class="hc-pt">' + fmtPt(a.score) + '</span></div>';
       }).join('') + '</div>' +
-      '<div class="hc-foot">' + (D.summary.months[CURRENT_MONTH] || 0) + ' 局 · ' + monthRows.length + ' 位雀士参与</div>' +
+      '<div class="hc-foot">' + (D.summary.months[curMonth] || 0) + ' 局 · ' + monthRows.length + ' 位雀士参与</div>' +
       '</a>' +
 
       '<a class="hcard span-4" href="#yakuman" data-goto="yakuman">' +
@@ -241,7 +261,7 @@ function toggleTheme() {
 
       '<a class="hcard span-3" href="#player" data-goto="player">' +
       '<div class="hc-head"><span class="hc-label">雀士档案</span><span class="hc-arrow">进入 →</span></div>' +
-      '<div class="hc-big">' + D.roster.length + '<small>位</small></div>' +
+      '<div class="hc-big">' + rosterList.length + '<small>位</small></div>' +
       '<div class="hc-roster">' + roster + '</div>' +
       '<div class="hc-foot">完整雀士名单与历史数据</div>' +
       '</a>' +
@@ -262,29 +282,22 @@ function toggleTheme() {
 
 '<a class="hcard span-3" href="#features" data-goto="features">' +
 '<div class="hc-head"><span class="hc-label">版本特性</span><span class="hc-arrow">进入 →</span></div>' +
-'<h2 class="hc-title">' + esc(D.features.version) + ' 全新改版</h2>' +
-'<div class="hc-sub">' + esc(D.features.headline) + '</div>' +
-'<div class="hc-foot">' + D.features.groups.length + ' 组更新要点</div>' +
+'<h2 class="hc-title">' + esc(feat.version || '3.0') + ' 全新改版</h2>' +
+'<div class="hc-sub">' + esc(feat.headline || '') + '</div>' +
+'<div class="hc-foot">' + (feat.groups ? feat.groups.length : 0) + ' 组更新要点</div>' +
 '</a>';
   }
   function buildHomeView() {
     return '<section class="view" data-view="home"><div class="wrap">' +
-      pageHead('平江立直麻将研习社 · 牌桌总览', '牌桌总览', '赛季、榜单、雀士与对局，每一块内容都在下面的卡片里。卡片是精简摘要，点进去看完整数据。', '<b>' + GAMES.length + '</b> 局 · <b>' + D.roster.length + '</b> 位雀士 · <b>' + D.yakumans.length + '</b> 座役满<br>数据截至 ' + esc(D.summary.latest)) +
+      pageHead('平江立直麻将研习社 · 牌桌总览', '牌桌总览', '赛季、榜单、雀士与对局，每一块内容都在下面的卡片里。卡片是精简摘要，点进去看完整数据。', '<b>' + GAMES.length + '</b> 局 · <b>' + D.roster.length + '</b> 位雀士 · <b>' + D.yakumans.length + '</b> 座役满<br>数据截至 ' + esc(D.summary.latest || '—')) +
       '<div class="home-grid">' + homeCardsHTML() + '</div>' +
     '</div></section>';
   }
 
   // ---------- ranking ----------
-  function sortButtonsHTML() {
-    return RANK_SORTS.map(function (s) {
-      var on = state.rankMetric === s.key;
-      var arrow = on ? (state.rankDir === 'desc' ? '↓' : '↑') : '';
-      return '<button type="button" data-rank-metric="' + s.key + '"' + (on ? ' class="active"' : '') + '>' + s.label + (arrow ? '<i>' + arrow + '</i>' : '') + '</button>';
-    }).join('') + '<button type="button" data-density="' + (state.rankDensity === 'compact' ? 'comfort' : 'compact') + '" style="display:none"></button>';
-  }
   function buildRankView() {
     return '<section class="view" data-view="rank"><div class="wrap">' +
-      pageHead('总积分榜 · ' + GAMES.length + ' 局', '总积分榜', '赛季累计 pt 排序，同分按平均顺位。点任意一位雀士，查看他的完整档案与全部对局。', '<b>' + GAMES.length + '</b> 局 · <b>' + ATH.length + '</b> 位雀士<br>当前赛季 ' + esc(SEASON_NOW.name)) +
+      pageHead('总积分榜 · ' + GAMES.length + ' 局', '总积分榜', '全历史累计 pt 排序，同分按平均顺位。点任意一位雀士，查看他的完整档案与全部对局。', '<b>' + GAMES.length + '</b> 局 · <b>' + ATH.length + '</b> 位雀士<br>当前赛季 ' + esc(SEASON_NOW ? SEASON_NOW.name : '未设置')) +
       '<div class="toolbar">' +
         '<div class="seg" id="rankSort" aria-label="排序指标"></div>' +
         '<div class="seg" id="rankDensity" aria-label="显示密度"><button type="button" data-density="comfort"' + (state.rankDensity === 'comfort' ? ' class="active"' : '') + '>舒适</button><button type="button" data-density="compact"' + (state.rankDensity === 'compact' ? ' class="active"' : '') + '>紧凑</button></div>' +
@@ -363,12 +376,12 @@ var dtxt = Math.abs(dlt) < 0.05 ? '±0.0' : (dlt > 0 ? '+' : '') + dlt.toFixed(1
 var split = (pos > 1 && x.rate < 1000 && D.ladder[i - 1].rate >= 1000) ? '<div class="ld-split"><span>起始 1000 分</span></div>' : '';
 return split + '<a class="ladder-card" href="#player" data-goto="player" data-player="' + esc(x.name) + '">' +
 '<div class="lc-top"><span class="lc-rank">' + (pos < 10 ? '0' + pos : pos) + '</span><span class="lc-who"><span class="lc-name">' + esc(x.name) + '</span><span class="lc-tier">' + esc(x.tier) + '</span></span><span class="lc-rate">' + num(x.rate).toFixed(1) + '<small>Rate</small></span></div>' +
-'<div class="lc-stats"><span>半庄 <b>' + x.n + '</b></span><span>均顺 <b>' + num(x.avgRank).toFixed(2) + '</b></span><span>一位率 <b>' + Math.round(num(x.firstRate)) + '%</b></span><span class="delta ' + cls + '">近 12 局 ' + dtxt + '</span></div>' +
+'<div class="lc-stats"><span>半庄 <b>' + x.n + '</b></span><span>均顺 <b>' + num(x.avgRank).toFixed(2) + '</b></span><span>一位率 <b>' + Math.round(num(x.firstRate)) + '%</b></span><span class="delta ' + cls + '">近 5 局 ' + dtxt + '</span></div>' +
 '<div class="lc-spark">' + sparkSvg(x.spark) + '</div></a>';
 }).join('');
 return '<section class="view" data-view="ladder"><div class="wrap">' +
       pageHead('天梯榜 · ' + D.ladder.length + ' 人上榜', '天梯榜', '从 1000 分起算，每局都在重新排列。打满 5 个半庄即可上榜，天梯分不影响段位。', '<b>' + D.ladder.length + '</b> 人上榜<br>门槛 5 半庄') +
-      '<div class="formula"><code>Δ = 0.2 ×【 顺位分 +（桌均 − 自己）÷ 40 】</code> · 一位 +30 / 二位 +10 / 三位 −10 / 四位 −30 · 起始 <b>1000</b> 分 · 满 <b>5</b> 半庄进榜</div>' +
+      '<div class="formula"><code>Δ = 0.2 ×【 顺位分 +（max(1000, 桌均) − 自己）÷ 40 】</code> · 一位 +30 / 二位 +10 / 三位 −10 / 四位 −30 · 起始 <b>1000</b> 分 · 满 <b>5</b> 半庄进榜</div>' +
       '<div class="ladder-table"><div class="ladder-inner">' +
 '<div class="ld-head"><span>#</span><span>雀士</span><span class="ld-cell">半庄</span><span class="ld-cell">均顺</span><span class="ld-cell">一位</span><span>走势</span><span class="ld-cell">Rate</span></div>' +
 rows +
@@ -422,7 +435,7 @@ return '<a class="stand-card" href="#player" data-goto="player" data-player="' +
   function buildSeasonView() {
     var seasons = seasonOrder();
     return '<section class="view" data-view="season"><div class="wrap">' +
-      pageHead('赛季榜 · 区间统计', '赛季榜', '按自定义赛季区间统计累计 pt。可以切换赛季查看该区间的全部场次与完整榜单。', '<b>' + seasons.length + '</b> 个赛季<br>当前赛季 ' + esc(SEASON_NOW.name)) +
+      pageHead('赛季榜 · 区间统计', '赛季榜', '按自定义赛季区间统计累计 pt。可以切换赛季查看该区间的全部场次与完整榜单。', '<b>' + seasons.length + '</b> 个赛季<br>当前赛季 ' + esc(SEASON_NOW ? SEASON_NOW.name : '未设置')) +
       '<div class="seg" id="seasonSeg" aria-label="选择赛季">' + seasons.map(function (s) {
         return '<button type="button" data-season="' + esc(s.id) + '"' + (s.id === state.seasonId ? ' class="active"' : '') + '>' + esc(s.name) + '</button>';
       }).join('') + '</div>' +
@@ -557,10 +570,12 @@ panel.innerHTML = meta + '<div class="table-scroll season-table"><table class="d
     parts.push('<polygon class="area" points="' + x(0).toFixed(1) + ',' + y(0).toFixed(1) + ' ' + pts + ' ' + x(vals.length - 1).toFixed(1) + ',' + y(0).toFixed(1) + '"/>');
     parts.push('<polyline class="line" points="' + pts + '"/>');
     vals.forEach(function (v, i) { if (vals.length <= 1 || i === 0 || i === vals.length - 1 || i % Math.max(1, Math.floor(vals.length / 26)) === 0) parts.push('<circle class="dot" cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="' + (vals.length > 30 ? 1.7 : 2.3) + '"/>'); });
-    var idxs = [0, Math.floor((records.length - 1) / 2), records.length - 1];
+    var idxs = records.length === 1 ? [0] : (records.length === 2 ? [0, 1] : [0, Math.floor((records.length - 1) / 2), records.length - 1]);
     idxs.forEach(function (idx, k) {
-      if (idx < 0) return;
-      parts.push('<text x="' + x(idx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 2 ? 'end' : 'middle') + '">' + esc(records[idx].date.slice(5, 10)) + '</text>');
+      if (idx < 0 || !records[idx]) return;
+      var anchor = records.length === 1 ? 'middle' : (k === 0 ? 'start' : k === idxs.length - 1 ? 'end' : 'middle');
+      var lbl = (records[idx].day || String(records[idx].date || '')).slice(5, 10);
+      parts.push('<text x="' + x(idx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '">' + esc(lbl) + '</text>');
     });
     var last = vals[vals.length - 1];
     parts.push('<text x="' + (x(vals.length - 1) - 4).toFixed(1) + '" y="' + (y(last) - 8).toFixed(1) + '" text-anchor="end" style="font-weight:600;fill:var(--ink)">' + fmtPt(last) + '</text>');
@@ -578,10 +593,12 @@ panel.innerHTML = meta + '<div class="table-scroll season-table"><table class="d
     var pts = records.map(function (r, i) { return x(i).toFixed(1) + ',' + y(r.place).toFixed(1); }).join(' ');
     parts.push('<polyline class="rank-line" points="' + pts + '"/>');
     records.forEach(function (r, i) { if (records.length <= 1 || i === 0 || i === records.length - 1 || i % Math.max(1, Math.floor(records.length / 26)) === 0) parts.push('<circle class="rank-dot" cx="' + x(i).toFixed(1) + '" cy="' + y(r.place).toFixed(1) + '" r="' + (records.length > 30 ? 1.7 : 2.3) + '"/>'); });
-    var idxs = [0, Math.floor((records.length - 1) / 2), records.length - 1];
+    var idxs = records.length === 1 ? [0] : (records.length === 2 ? [0, 1] : [0, Math.floor((records.length - 1) / 2), records.length - 1]);
     idxs.forEach(function (idx, k) {
-      if (idx < 0) return;
-      parts.push('<text x="' + x(idx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 2 ? 'end' : 'middle') + '">' + esc(records[idx].date.slice(5, 10)) + '</text>');
+      if (idx < 0 || !records[idx]) return;
+      var anchor = records.length === 1 ? 'middle' : (k === 0 ? 'start' : k === idxs.length - 1 ? 'end' : 'middle');
+      var lbl = (records[idx].day || String(records[idx].date || '')).slice(5, 10);
+      parts.push('<text x="' + x(idx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '">' + esc(lbl) + '</text>');
     });
     return '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="每局顺位曲线图">' + parts.join('') + '</svg>';
   }
@@ -615,25 +632,36 @@ panel.innerHTML = meta + '<div class="table-scroll season-table"><table class="d
       note = '新人至五段不降段。完成前 5 个正式半庄后确定初始级位。';
     } else if (idx === 15) {
       var n15 = st.tenN || 0;
+      var cfg15 = D.rankConfigs[15] || { n: 25, down: 67 };
       pct = Math.min(100, n15 / D.tenBattleN * 100);
-      facts = [['十段战进度', n15 + ' / ' + D.tenBattleN + ' 局'], ['当前顺位和', String(st.tenS || 0)], ['升段条件', 'S < ' + D.tenBattleLimit]];
-      note = '只有同桌 4 人全部为九段时才计入十段战；必须打满 ' + D.tenBattleN + ' 个半庄，未达标则本轮作废、从头重打。';
+      facts = [
+        ['十段战进度', n15 + ' / ' + D.tenBattleN + ' 局（S=' + (st.tenS || 0) + '，需 < ' + D.tenBattleLimit + '）'],
+        ['常规保段窗口', (st.cycleN || 0) + ' / ' + cfg15.n + ' 局（S=' + (st.cycleS || 0) + '）'],
+        ['降段线', 'S ≥ ' + cfg15.down + ' 降八段']
+      ];
+      note = '同桌 4 人全九段时计入十段战（满 ' + D.tenBattleN + ' 局且 S < ' + D.tenBattleLimit + ' 升十段）；非全九段局计入 25 局常规窗口，满窗且 S ≥ ' + cfg15.down + ' 降为八段。';
       tag = '九段 · 十段战';
     } else if (idx === 16) {
-      pct = 100;
-      facts = [['当前段位', '十段'], ['最高段位', '已达'], ['后续要求', '无']];
-      note = '十段为最高段位，没有更高段位可升。';
+      var cfg16 = D.rankConfigs[16] || { n: 25, down: 61 };
+      var n16 = st.cycleN || 0;
+      pct = cfg16.n ? Math.min(100, n16 / cfg16.n * 100) : 100;
+      facts = [
+        ['保段窗口', n16 + ' / ' + cfg16.n + ' 局'],
+        ['当前窗口顺位和', String(st.cycleS || 0)],
+        ['降段线', 'S ≥ ' + cfg16.down + ' 降九段']
+      ];
+      note = '十段为最高段位，无更高段位可升；但仍适用 ' + cfg16.n + ' 局滑动窗口，满窗且 S ≥ ' + cfg16.down + ' 将降为九段。';
       tag = '最高段位';
     } else {
       var cfg = D.rankConfigs[idx] || {};
       var n = st.cycleN || 0, target = cfg.n || 0, sum = st.cycleS || 0, up = cfg.up;
       pct = target ? Math.min(100, n / target * 100) : 0;
       facts = [['最近窗口', n + ' / ' + target + ' 局'], ['当前窗口顺位和', String(sum)], ['升段条件', up === null || up === undefined ? '—' : 'S ≤ ' + up]];
-      note = '窗口未满时只累计；窗口满 ' + target + ' 局后每局重新判定，未达标不清零、窗口右移。' + (idx <= 11 ? '新人至五段不降段。' : '六段及以上适用降段规则。');
+      note = '窗口未满时只累计；窗口满 ' + target + ' 局后每局重新判定，未达标不清零、窗口右移。' + (idx <= 11 ? '新人至五段不降段。' : '六段及以上适用降段规则（S ≥ ' + cfg.down + ' 降段）。');
       tag = D.riichiRanks[idx + 1] ? '目标：' + D.riichiRanks[idx + 1] : '';
     }
     note += ' 历史累计：' + (st.totalN || 0) + ' 局，顺位和 ' + (st.totalS || 0) + '。';
-    var events = D.rankEvents.filter(function (e) { return e.name === name; }).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 5);
+    var events = D.rankEvents.filter(function (e) { return e.name === name; }).slice().sort(function (a, b) { return (b.gameId || 0) - (a.gameId || 0); }).slice(0, 5);
     var evHTML = events.length ? '<div class="rank-events">' + events.map(function (e) {
       return '<div class="rank-event"><time>' + esc(e.date.slice(5)) + '</time><span><b>' + esc(e.from) + ' → ' + esc(e.to) + '</b> · ' + esc(eventTitle(e)) + '</span></div>';
     }).join('') + '</div>' : '';
@@ -671,7 +699,7 @@ panel.innerHTML = meta + '<div class="table-scroll season-table"><table class="d
       '<div class="compare-select"><label for="comparePlayer">对比雀士</label><select id="comparePlayer">' + opts + '</select><span>全部历史 · 六维相对表现</span></div>' +
       '<div class="compare-grid">' +
         '<div class="compare-radar">' + radarSvg([{ name: name, cls: '' }, { name: other, cls: 'compare' }], 300, 250) +
-          '<div class="compare-legend"><span><i style="background:#0071e3"></i>' + esc(name) + '</span><span><i style="background:#b3382c"></i>' + esc(other) + '</span></div></div>' +
+          '<div class="compare-legend"><span><i style="background:var(--accent)"></i>' + esc(name) + '</span><span><i style="background:var(--red)"></i>' + esc(other) + '</span></div></div>' +
         '<div class="table-scroll"><table class="data-table"><thead><tr><th>指标</th><th class="num">' + esc(name) + '</th><th class="num">' + esc(other) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '</div></div>';
   }
@@ -697,6 +725,9 @@ return '<section class="view" data-view="player"><div class="wrap">' +
   function filteredPlayerRecords(name, range) {
     return recordsFor(name, range.from, range.to);
   }
+function playerExists(name) {
+  return !!(name && (ATH_BY_NAME[name] || ROSTER_BY_NAME[name]));
+}
 function renderPlayer() {
 var gate = $('#playerGate'), profile = $('#playerProfile');
 if (!gate || !profile) return;
@@ -705,10 +736,18 @@ if (!state.playerReady) {
   var gateErr = $('#playerGateError'); if (gateErr) gateErr.textContent = '';
   return;
 }
-gate.hidden = true; profile.hidden = false;
 var name = state.player;
-if (!ATH_BY_NAME[name]) { name = ATH[0].name; state.player = name; }
-    var a = ATH_BY_NAME[name];
+if (!playerExists(name)) {
+  var fallback = (ATH[0] && ATH[0].name) || (D.roster[0] && D.roster[0].name) || '';
+  if (!fallback) {
+    state.playerReady = false;
+    gate.hidden = false; profile.hidden = true;
+    return;
+  }
+  name = fallback; state.player = name;
+}
+gate.hidden = true; profile.hidden = false;
+    var a = ATH_BY_NAME[name] || { name: name, tier: '新人', n: 0, avg: 0, score: 0, avgRank: 0, firstRate: 0, fourthRate: 0, max: 0 };
     var roster = ROSTER_BY_NAME[name] || {};
     var range = state.playerRange;
     var allRecords = recordsFor(name, '', '');
@@ -716,14 +755,23 @@ if (!ATH_BY_NAME[name]) { name = ATH[0].name; state.player = name; }
     var stats = recordStats(records);
     var h2h = h2hRows(name);
 var hero = '<div class="profile-hero">' +
-      '<div class="profile-identity"><div class="avatar">' + esc(name.slice(0, 1)) + '</div><div><div class="profile-name">' + esc(name) + ' <span class="tag">' + esc(a.tier) + '</span></div><div class="profile-sub">雀士ID ' + esc(roster.id || '—') + ' · 历史总计 ' + allRecords.length + ' 局 · 当前区间 ' + records.length + ' 局</div></div></div>' +
+      '<div class="profile-identity"><div class="avatar">' + esc(firstChar(name)) + '</div><div><div class="profile-name">' + esc(name) + ' <span class="tag">' + esc(a.tier) + '</span></div><div class="profile-sub">雀士ID ' + esc(roster.id || '—') + ' · 历史总计 ' + allRecords.length + ' 局 · 当前区间 ' + records.length + ' 局</div></div></div>' +
       '<div class="pm"><span>历史对局数</span><b>' + allRecords.length + '</b></div>' +
-      '<div class="pm"><span>平均终局点数</span><b>' + fmtInt(a.avg) + '</b></div>' +
+      '<div class="pm"><span>平均终局点数</span><b>' + (allRecords.length ? fmtInt(a.avg) : '—') + '</b></div>' +
       '<div class="pm"><span>累计 pt</span><b class="' + signCls(a.score) + '">' + fmtPt(a.score) + '</b></div>' +
-      '<div class="pm"><span>平均顺位</span><b>' + num(a.avgRank).toFixed(2) + '</b></div>' +
-      '<div class="radar-box">' + radarSvg([{ name: name, cls: '' }], 190, 176) + '<span>六维数据 · 全部对局</span></div>' +
+      '<div class="pm"><span>平均顺位</span><b>' + (allRecords.length ? num(a.avgRank).toFixed(2) : '—') + '</b></div>' +
+      '<div class="radar-box">' + (allRecords.length ? radarSvg([{ name: name, cls: '' }], 190, 176) : '<div class="muted" style="font-size:12px;padding:18px 0">暂无对局数据</div>') + '<span>六维数据 · 全部对局</span></div>' +
     '</div>';
 
+    var rangeFromMs = range.from ? dayStartMs(range.from) : 0;
+    var rangeToMs = range.to ? dayStartMs(range.to) : 0;
+    var rangeYkCount = (D.yakumans || []).filter(function (y) {
+      if (!y || y.player !== name) return false;
+      var ym = dayStartMs(y.date);
+      if (rangeFromMs && (!ym || ym < rangeFromMs)) return false;
+      if (rangeToMs && (!ym || ym > rangeToMs)) return false;
+      return true;
+    }).length;
     var rangeRow = '<div class="player-section"><h3>个人数据</h3>' +
       '<div class="range-row"><span>日期区间</span><input type="date" id="pFrom" value="' + esc(range.from) + '" aria-label="开始日期"><span class="range-sep">至</span><input type="date" id="pTo" value="' + esc(range.to) + '" aria-label="结束日期">' +
         '<div class="quick-btns">' + [['all', '全部'], ['7', '近7天'], ['30', '近30天'], ['month', '本月']].map(function (r) { return '<button type="button" data-prange="' + r[0] + '"' + (range.kind === r[0] ? ' class="active"' : '') + '>' + r[1] + '</button>'; }).join('') + '</div>' +
@@ -732,7 +780,7 @@ var hero = '<div class="profile-hero">' +
       (records.length ? '<div class="chart-grid"><div class="chart-card"><h4>个人积分变化</h4><p>区间累计 pt · 按时间顺序</p>' + cumulativeChartSvg(records) + '</div><div class="chart-card"><h4>每局顺位曲线</h4><p>1 位在上，4 位在下</p>' + rankChartSvg(records) + '</div></div>' : '') +
       '<div class="stat-grid">' +
         [['局数', records.length], ['累计 pt', fmtPt(stats.score)], ['均顺', stats.n ? num(stats.avgRank).toFixed(2) : '—'], ['平均终局', stats.n ? fmtInt(stats.avg) : '—'], ['最高终局', stats.n ? fmtInt(stats.max) : '—'], ['最低终局', stats.n ? fmtInt(stats.min) : '—'],
-         ['1位率', stats.n ? fmtPct(stats.firstRate) : '—'], ['2位率', stats.n ? fmtPct(stats.secondRate) : '—'], ['3位率', stats.n ? fmtPct(stats.thirdRate) : '—'], ['4位率', stats.n ? fmtPct(stats.fourthRate) : '—'], ['连对率', stats.n ? fmtPct(stats.top2Rate) : '—'], ['役满', String(D.yakumans.filter(function (y) { return y.player === name && (!range.from || y.date.slice(0, 10) >= range.from) && (!range.to || y.date.slice(0, 10) <= range.to); }).length)]]
+         ['1位率', stats.n ? fmtPct(stats.firstRate) : '—'], ['2位率', stats.n ? fmtPct(stats.secondRate) : '—'], ['3位率', stats.n ? fmtPct(stats.thirdRate) : '—'], ['4位率', stats.n ? fmtPct(stats.fourthRate) : '—'], ['连对率', stats.n ? fmtPct(stats.top2Rate) : '—'], ['役满', String(rangeYkCount)]]
           .map(function (s) { return '<div class="stat-item"><span>' + s[0] + '</span><b>' + s[1] + '</b></div>'; }).join('') +
       '</div>' +
     '</div>';
@@ -746,20 +794,30 @@ var hero = '<div class="profile-hero">' +
 
     var recordsHTML = '<div class="player-section"><div class="records-title"><h3>该雀士全部对局记录</h3><span>当前区间 ' + records.length + ' 局 · 历史总计 ' + allRecords.length + ' 局 · 表内上下滚动</span></div>' + playerRecordsTable(records) + '</div>';
 
-    $('#playerPanel').innerHTML = hero + rangeRow + rankProgressHTML(name) + h2hHTML + comparePanelHTML(name) + recordsHTML;
+    $('#playerPanel').innerHTML = hero + rangeRow + rankProgressHTML(name) + h2hHTML + (allRecords.length ? comparePanelHTML(name) : '') + recordsHTML;
   }
+function allQueryablePlayers() {
+  var seen = Object.create(null), list = [];
+  ATH.forEach(function (a) { if (a && a.name && !seen[a.name]) { seen[a.name] = true; list.push({ name: a.name, id: ROSTER_BY_NAME[a.name] ? ROSTER_BY_NAME[a.name].id : '' }); } });
+  (D.roster || []).forEach(function (r) { if (r && r.name && !seen[r.name]) { seen[r.name] = true; list.push({ name: r.name, id: r.id }); } });
+  return list;
+}
 function lookupPlayer(query) {
   var q = (query || '').trim();
   if (!q) return { error: '请输入雀士ID 或名称。' };
+  var all = allQueryablePlayers();
+  if (/^\d+$/.test(q)) {
+    var numId = Number(q);
+    var byId = all.filter(function (p) { return p.id !== '' && Number(p.id) === numId; })[0];
+    if (byId) return { name: byId.name };
+  }
+  var exactCase = all.filter(function (p) { return p.name === q; })[0];
+  if (exactCase) return { name: exactCase.name };
   var lower = q.toLowerCase();
-  var exact = ATH.filter(function (a) { return a.name.toLowerCase() === lower; })[0];
-  if (exact) return { name: exact.name };
-  var byId = ATH.filter(function (a) {
-    var r = ROSTER_BY_NAME[a.name];
-    return r && String(r.id || '').trim() === q;
-  })[0];
-  if (byId) return { name: byId.name };
-  var matches = ATH.filter(function (a) { return a.name.toLowerCase().indexOf(lower) >= 0; });
+  var exactCI = all.filter(function (p) { return p.name.toLowerCase() === lower; });
+  if (exactCI.length === 1) return { name: exactCI[0].name };
+  if (exactCI.length > 1) return { error: '匹配到多位同名雀士，请输入完整的雀士ID。' };
+  var matches = all.filter(function (p) { return p.name.toLowerCase().indexOf(lower) >= 0; });
   if (matches.length === 1) return { name: matches[0].name };
   if (matches.length > 1) return { error: '匹配到多位雀士，请输入完整的雀士ID。' };
   return { error: '没有找到这位雀士，请检查雀士ID 或名称。' };
@@ -773,11 +831,13 @@ function submitPlayerQuery() {
   state.playerReady = true;
   state.playerRange = { kind: 'all', from: '', to: '' };
   state.comparePlayer = '';
+  try { sessionStorage.setItem('__ylg_player', res.name); } catch (e) {}
   renderPlayer();
   window.scrollTo(0, 0);
 }
 function playerBackToSearch() {
   state.playerReady = false;
+  try { sessionStorage.removeItem('__ylg_player'); } catch (e) {}
   renderPlayer();
   var input = $('#playerGateInput');
   if (input) { input.value = ''; input.focus(); }
@@ -833,9 +893,9 @@ function playerBackToSearch() {
 
   // ---------- yakuman ----------
   function buildYakumanView() {
-    var sorted = D.yakumans.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-    var counts = {};
-    D.yakumans.forEach(function (y) { counts[y.player] = (counts[y.player] || 0) + 1; });
+    var sorted = D.yakumans.slice().sort(function (a, b) { return dayStartMs(b.date) - dayStartMs(a.date); });
+    var counts = Object.create(null);
+    D.yakumans.forEach(function (y) { if (y && y.player) counts[y.player] = (counts[y.player] || 0) + 1; });
     var summary = Object.keys(counts).map(function (k) { return '<span class="pill">' + esc(k) + ' ×' + counts[k] + '</span>'; }).join('');
     var cards = sorted.map(function (y) {
       return '<article class="yk-card"><div class="yk-top"><a class="player-link yk-player" href="#player" data-goto="player" data-player="' + esc(y.player) + '">' + esc(y.player) + '</a><span>' + esc(y.date) + '</span></div>' +
@@ -851,9 +911,12 @@ function playerBackToSearch() {
   }
 
   // ---------- rules ----------
+  function sanitizeRule(html) {
+    return window.YLG_CORE && typeof window.YLG_CORE.sanitizeRuleHtml === 'function' ? window.YLG_CORE.sanitizeRuleHtml(html) : esc(html);
+  }
   function buildRulesView() {
-    var r11 = D.rules && D.rules.r11 ? D.rules.r11 : '';
-    var r12 = D.rules && D.rules.r12 ? D.rules.r12 : '';
+    var r11 = D.rules && D.rules.r11 ? sanitizeRule(D.rules.r11) : '';
+    var r12 = D.rules && D.rules.r12 ? sanitizeRule(D.rules.r12) : '';
     return '<section class="view" data-view="rules"><div class="wrap">' +
       pageHead('规则说明 · 2 章', '规则说明', '段位体系与升段要求、平江公式规则简章，完整保留原有规则正文。', '<b>2</b> 个章节<br>与线上规则一致') +
       '<div class="rules-toc"><button type="button" data-scroll="#rule-r11">段位体系与升段要求</button><button type="button" data-scroll="#rule-r12">平江公式规则简章</button></div>' +
@@ -870,7 +933,7 @@ function buildFeaturesView() {
       '<h3>' + esc(g.title) + '</h3><p>' + esc(g.summary) + '</p><ul>' + (g.points || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></article>';
   }).join('');
   return '<section class="view" data-view="features"><div class="wrap">' +
-    pageHead('版本特性 · ' + f.version, '版本特性', f.summary, '<b>' + esc(f.version) + '</b> 当前版本<br>' + esc(f.released || '')) +
+    pageHead('版本特性 · ' + esc(f.version), '版本特性', esc(f.summary), '<b>' + esc(f.version) + '</b> 当前版本<br>' + esc(f.released || '')) +
     '<div class="feature-hero"><div><p class="fc-kicker">VERSION ' + esc(f.version) + ' · 重点特性</p><h2>' + esc(f.headline || '版本特性') + '</h2><p class="feature-lead">' + esc(f.summary) + '</p></div><span class="feature-version">' + esc(f.version) + '</span></div>' +
     '<div class="feature-grid">' + cards + '</div>' +
     '</div></section>';
@@ -892,22 +955,30 @@ document.body.dataset.logo = key;
   }
 
   // ---------- view switching ----------
-function activateView(id, playerName) {
+function activateView(id, playerName, fromHash) {
 if (!VIEWS.some(function (v) { return v.id === id; })) id = 'home';
 state.view = id;
 try { sessionStorage.setItem('__ylg_view', id); } catch (e) {}
+if (!fromHash) {
+  var nextHash = '#' + id;
+  if (location.hash !== nextHash) {
+    try { history.pushState(null, '', nextHash); } catch (e) { location.hash = nextHash; }
+  }
+}
     $$('.view').forEach(function (v) { v.classList.toggle('active', v.dataset.view === id); });
     $$('.nav-link').forEach(function (b) { b.classList.toggle('active', b.dataset.goto === id); });
     $$('.mlink').forEach(function (b) { b.classList.toggle('active', b.dataset.goto === id); });
     closeMenu();
 if (id === 'player') {
-  if (playerName && ATH_BY_NAME[playerName]) {
+  if (playerName && playerExists(playerName)) {
     state.player = playerName;
     state.playerReady = true;
     state.playerRange = { kind: 'all', from: '', to: '' };
     state.comparePlayer = '';
+    try { sessionStorage.setItem('__ylg_player', playerName); } catch (e) {}
   } else if (!playerName) {
     state.playerReady = false;
+    try { sessionStorage.removeItem('__ylg_player'); } catch (e) {}
   } else {
     state.playerReady = false;
   }
@@ -967,6 +1038,8 @@ async function openQrModal() {
   document.body.style.overflow = 'hidden';
   var img = $('#qrImage'), urlEl = $('#qrUrl'), dl = $('#qrDownload'), openLink = $('#qrOpenLink');
   if (img) { img.removeAttribute('src'); img.alt = '手机录入地址二维码'; }
+  if (dl) { dl.removeAttribute('href'); dl.removeAttribute('download'); }
+  if (openLink) openLink.removeAttribute('href');
   if (urlEl) urlEl.textContent = '正在获取局域网地址…';
   var urls = [];
   function addUrl(url) {
@@ -1095,7 +1168,31 @@ if (e.key === 'Escape') { closeQrModal(); closeMenu(); }
       // anchor default handles Enter; Space on anchors is not default but harmless
     }
   });
-window.addEventListener('resize', function () { if (window.innerWidth > 1100) closeMenu(); });
+window.addEventListener('resize', function () { if (window.innerWidth > 1220) closeMenu(); });
+window.addEventListener('hashchange', function () {
+  var h = String(location.hash || '').replace(/^#/, '');
+  if (VIEWS.some(function (v) { return v.id === h; }) && h !== state.view) activateView(h, '', true);
+});
+window.addEventListener('popstate', function () {
+  var h = String(location.hash || '').replace(/^#/, '');
+  if (VIEWS.some(function (v) { return v.id === h; }) && h !== state.view) activateView(h, '', true);
+});
+// 前台仅在公开展示数据变化时才刷新，忽略到店/待审核/密码等无关后台变更，避免把访客踢回查询门
+var FRONT_RELEVANT_KEYS = {
+  mahjong_v1_blank_141a: 1,
+  mahjong_game_event_details_v1_blank_141a: 1,
+  mahjong_game_notes_v1_blank_141a: 1,
+  mahjong_yakuman_v1_blank_141a: 1,
+  mahjong_player_roster_v1_blank_141a: 1,
+  mahjong_seasons_v1_blank_141a: 1,
+  mahjong_placement_config_141a_blank: 1,
+  mahjong_rules_content_v142_blank: 1
+};
+window.YLG_SHARED_APPLY = function (keys) {
+  var relevant = Array.isArray(keys) && keys.some(function (k) { return !!FRONT_RELEVANT_KEYS[k]; });
+  if (!relevant) return;
+  location.reload();
+};
 window.addEventListener('storage', function (e) {
   if (e.key === THEME_KEY) applyTheme(e.newValue === 'dark' ? 'dark' : 'light', false);
 });
@@ -1149,7 +1246,13 @@ renderPlayer();
 updateRankToolbar();
   // initial season seg / rank sort html
 renderDetail();
+var hashView = String(location.hash || '').replace(/^#/, '');
 var savedView = '';
-try { savedView = sessionStorage.getItem('__ylg_view') || ''; } catch (e) {}
-activateView(VIEWS.some(function (v) { return v.id === savedView; }) ? savedView : 'home');
+var savedPlayer = '';
+try {
+  savedView = sessionStorage.getItem('__ylg_view') || '';
+  savedPlayer = sessionStorage.getItem('__ylg_player') || '';
+} catch (e) {}
+var initView = VIEWS.some(function (v) { return v.id === hashView; }) ? hashView : (VIEWS.some(function (v) { return v.id === savedView; }) ? savedView : 'home');
+activateView(initView, initView === 'player' ? savedPlayer : '', true);
 })();

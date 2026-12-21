@@ -87,15 +87,23 @@
 
   // 外网是静态页面，没有 SSE；用很轻量的版本检查接收新的静态数据。
   // 数据本身仍然由店内服务器在发生变动时事件驱动推送，这里只是在页面打开时发现新版本。
-  var loadedRev = initial && typeof initial.__rev === 'number' ? initial.__rev : 0;
+  var loadedRev = initial && typeof initial.__rev === 'number' ? initial.__rev : null;
   var pollMs = typeof window.__YLG_PUBLIC_POLL_MS__ === 'number' ? window.__YLG_PUBLIC_POLL_MS__ : 60000;
+  var RELOAD_GUARD_KEY = '__ylg_public_reload_rev__';
   function checkForUpdate() {
     if (!pollMs || !window.fetch || document.visibilityState === 'hidden') return;
     fetch('public-data.json?_=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (obj) {
         if (!obj || typeof obj.__rev !== 'number') return;
-        if (loadedRev && obj.__rev !== loadedRev) location.reload();
+        if (loadedRev !== null && obj.__rev !== loadedRev) {
+          var targetRev = String(obj.__rev);
+          try {
+            if (window.sessionStorage && window.sessionStorage.getItem(RELOAD_GUARD_KEY) === targetRev) return;
+            if (window.sessionStorage) window.sessionStorage.setItem(RELOAD_GUARD_KEY, targetRev);
+          } catch (e) { /* ignore */ }
+          location.reload();
+        }
       })
       .catch(function () { /* 离线时忽略；页面仍然显示本地已加载的数据 */ });
   }
