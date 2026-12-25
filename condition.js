@@ -549,11 +549,14 @@
     if (direct) {
       ronRows += '<div class="cond-path"><div class="cond-path-name"><span class="c-dot direct"></span>直击 ' + esc(seatLabel(direct.loser)) + '</div><div class="cond-path-val">' + ronBlock(direct) + '</div></div>';
     }
-    var canMergeSides = sides.length === 2 &&
-      ((sides[0].any && sides[1].any && sides[0].any.main.entry.total === sides[1].any.main.entry.total) || (!sides[0].any && !sides[1].any)) &&
-      ((sides[0].end && sides[1].end && sides[0].end.main.entry.total === sides[1].end.main.entry.total) || (!sides[0].end && !sides[1].end));
+    var canMergeSides = sides.length >= 2 && sides.every(function (sr) {
+      var sameAny = (sr.any && sides[0].any && sr.any.main.entry.total === sides[0].any.main.entry.total) || (!sr.any && !sides[0].any);
+      var sameEnd = (sr.end && sides[0].end && sr.end.main.entry.total === sides[0].end.main.entry.total) || (!sr.end && !sides[0].end);
+      return sameAny && sameEnd;
+    });
     if (canMergeSides) {
-      ronRows += '<div class="cond-path"><div class="cond-path-name"><span class="c-dot side"></span>旁家放铳（' + esc(seatLabel(sides[0].loser)) + ' / ' + esc(seatLabel(sides[1].loser)) + '）</div><div class="cond-path-val">' + ronBlock(sides[0]) + '</div></div>';
+      var sideLabel = sides.length === 3 ? '荣和任意家' : '旁家放铳';
+      ronRows += '<div class="cond-path"><div class="cond-path-name"><span class="c-dot side"></span>' + sideLabel + '（' + sides.map(function (sr) { return esc(seatLabel(sr.loser)); }).join(' / ') + '）</div><div class="cond-path-val">' + ronBlock(sides[0]) + '</div></div>';
     } else {
       sides.forEach(function (sr) {
         ronRows += '<div class="cond-path"><div class="cond-path-name"><span class="c-dot side"></span>荣和 ' + esc(seatLabel(sr.loser)) + '</div><div class="cond-path-val">' + ronBlock(sr) + '</div></div>';
