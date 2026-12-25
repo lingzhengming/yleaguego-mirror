@@ -193,9 +193,22 @@
       var id = typeof item.id === 'string' && item.id ? item.id : '';
       if (!id || seen[id]) id = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       seen[id] = true;
-      out.push({ id: id, name: name, start: seasonIso(s), end: seasonIso(e), note: typeof item.note === 'string' ? item.note.trim().slice(0, 60) : '' });
+      var rec = { id: id, name: name, start: seasonIso(s), end: seasonIso(e), note: typeof item.note === 'string' ? item.note.trim().slice(0, 60) : '' };
+      if (item.excludeFromTotal) rec.excludeFromTotal = true;
+      out.push(rec);
     });
     return out.sort(function (a, b) { return seasonNum(b.start) - seasonNum(a.start) || a.name.localeCompare(b.name, 'zh-Hans-CN'); });
+  }
+  function findExcludedSeason(day, seasons) {
+    if (!day || !Array.isArray(seasons)) return null;
+    for (var i = 0; i < seasons.length; i++) {
+      var s = seasons[i];
+      if (s && s.excludeFromTotal && day >= s.start && day <= s.end) return s;
+    }
+    return null;
+  }
+  function isGameExcludedFromTotal(game, seasons) {
+    return !!findExcludedSeason(game && game.day, seasons);
   }
   function normalizePendingGames(items) {
     if (!Array.isArray(items)) return [];
@@ -534,24 +547,30 @@
     var today = opts.today || localDay();
     var todayNum = Number(today.replace(/-/g, ''));
     var games = parseLines(state.rawLines, state.details, state.placementConfig);
-    var rank = computeRankSystem(games);
+    var excludedSeasons = state.seasons.filter(function (s) { return !!s.excludeFromTotal; });
+    var rankedGames = games.filter(function (g) { return !findExcludedSeason(g.day, excludedSeasons); });
+    var rank = computeRankSystem(rankedGames);
     var rankAtGame = rank.rankAtGame, currentRankByPlayer = rank.currentRankByPlayer;
     var rawLineBySrc = state.rawLines;
     var gamesOut = games.map(function (g) {
       var line = String(rawLineBySrc[g.src] || '').trim();
       var det = (state.details || {})[line] || {};
       var detSeats = det && (det.seatOrder || det.players || (det[0] && (det[0].seatOrder || det[0].players)));
+      var exSeason = findExcludedSeason(g.day, excludedSeasons);
       var arr = g.arr.map(function (p) {
+        if (exSeason) return Object.assign({}, p, { tier: 'BETA', event: null });
         var r = (rankAtGame[g.id] && rankAtGame[g.id][p.name]) || {};
         return Object.assign({}, p, { tier: r.tier || '新人', event: r.event || null });
       });
-      return Object.assign({}, g, { line: line, note: (state.notes || {})[line] || '', seatOrder: Array.isArray(detSeats) ? detSeats.slice() : null, initialDealer: det.initialDealer === undefined || det.initialDealer === null ? null : det.initialDealer, arr: arr });
+      return Object.assign({}, g, { line: line, note: (state.notes || {})[line] || '', seatOrder: Array.isArray(detSeats) ? detSeats.slice() : null, initialDealer: det.initialDealer === undefined || det.initialDealer === null ? null : det.initialDealer, excludeFromTotal: !!exSeason, excludedSeason: exSeason ? exSeason.name : '', arr: arr });
     });
-    var athletes = buildRankForGames(games).map(function (x, i) { return Object.assign({}, x, { rank: i + 1, tier: (currentRankByPlayer[x.name] || { tier: '新人' }).tier }); });
-    var ladder = buildLadder(games).map(function (x) { return Object.assign({}, x, { tier: (currentRankByPlayer[x.name] || { tier: '新人' }).tier }); });
+    var athletes = buildRankForGames(rankedGames).map(function (x, i) { return Object.assign({}, x, { rank: i + 1, tier: (currentRankByPlayer[x.name] || { tier: '新人' }).tier }); });
+    var ladder = buildLadder(rankedGames).map(function (x) { return Object.assign({}, x, { tier: (currentRankByPlayer[x.name] || { tier: '新人' }).tier }); });
     var roster = state.roster.map(function (p) { return Object.assign({}, p); });
     var seasons = state.seasons.map(function (s) { return Object.assign({}, s, { days: seasonDays(s), games: games.filter(function (g) { return g.day >= s.start && g.day <= s.end; }).length }); });
-    var season = seasons.filter(function (s) { return s.start <= today && s.end >= today; })[0] || seasons.slice().sort(function (a, b) { return String(b.end).localeCompare(String(a.end)); })[0] || null;
+    var rankedSeasons = seasons.filter(function (s) { return !s.excludeFromTotal; });
+    var pickPool = rankedSeasons.length ? rankedSeasons : seasons;
+    var season = pickPool.filter(function (s) { return s.start <= today && s.end >= today; })[0] || pickPool.slice().sort(function (a, b) { return String(b.end).localeCompare(String(a.end)); })[0] || null;
     var months = {};
     games.forEach(function (g) { months[g.month] = (months[g.month] || 0) + 1; });
     var rankConfigs = {};
@@ -561,7 +580,8 @@
       generatedAt: new Date().toISOString(),
       brand: { name: '平江立直麻将研习社', english: 'PINGJIANG RIICHI MAHJONG CLUB', version: '3.0' },
       summary: {
-        games: games.length, players: roster.length, yakumans: state.yakumans.length,
+        games: games.length, rankedGames: rankedGames.length, excludedGames: games.length - rankedGames.length,
+        players: roster.length, yakumans: state.yakumans.length,
         latest: games.length ? games[games.length - 1].date : '', earliest: games.length ? games[0].date : '',
         months: months, season: season, seasons: seasons
       },
@@ -588,6 +608,7 @@
     getRankStageConfig: getRankStageConfig, getNewcomerPlacementTierIndex: getNewcomerPlacementTierIndex,
     parseLines: parseLines, computeRankSystem: computeRankSystem, buildRankForGames: buildRankForGames, buildLadder: buildLadder,
     loadState: loadState, seasonStatusOf: seasonStatusOf, seasonDays: seasonDays, defaultSeasonId: defaultSeasonId,
+    isGameExcludedFromTotal: isGameExcludedFromTotal,
     buildViewData: buildViewData, buildViewDataFromStorage: function (ls) { return buildViewData(loadState(ls)); },
     makeId: makeId, seasonNum: seasonNum, seasonIso: seasonIso
   };
