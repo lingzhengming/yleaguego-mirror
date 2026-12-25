@@ -287,6 +287,13 @@ function toggleTheme() {
 '<h2 class="hc-title">' + esc(feat.version || '3.0') + ' 全新改版</h2>' +
 '<div class="hc-sub">' + esc(feat.headline || '') + '</div>' +
 '<div class="hc-foot">' + (feat.groups ? feat.groups.length : 0) + ' 组更新要点</div>' +
+'</a>' +
+
+'<a class="hcard span-12" href="condition.html">' +
+'<div class="hc-head"><span class="hc-label">实战工具 · All Last</span><span class="hc-arrow">打开计算器 ↗</span></div>' +
+'<h2 class="hc-title">南四条件战计算器</h2>' +
+'<div class="hc-sub">尾位逆三避四 / 逆二 / 逆一、三位 / 二位 / 一位防守预警全视角推演；支持比赛总 PT 条件计算与自定义顺位马点。</div>' +
+'<div class="hc-foot">默认平江公式规则 · 支持切上满贯 / 西入线 / 同分顺位 / 流局听牌模拟</div>' +
 '</a>';
   }
   function buildHomeView() {
@@ -959,8 +966,10 @@ document.body.dataset.logo = key;
     if (intro) intro.innerHTML = LOGOS[key];
   }
   function buildNav() {
-    $('#navLinks').innerHTML = VIEWS.map(function (v) { return '<button type="button" class="nav-link" data-goto="' + v.id + '">' + v.nav + '</button>'; }).join('');
-    $('#mobileLinks').innerHTML = VIEWS.map(function (v) { return '<button type="button" class="mlink" data-goto="' + v.id + '">' + v.label + '</button>'; }).join('');
+    $('#navLinks').innerHTML = VIEWS.map(function (v) { return '<button type="button" class="nav-link" data-goto="' + v.id + '">' + v.nav + '</button>'; }).join('') +
+      '<a class="nav-link" href="condition.html">条件战</a>';
+    $('#mobileLinks').innerHTML = VIEWS.map(function (v) { return '<button type="button" class="mlink" data-goto="' + v.id + '">' + v.label + '</button>'; }).join('') +
+      '<a class="mlink" href="condition.html">南四条件战计算器 ↗</a>';
     var d = $('#footDate'); if (d) d.textContent = D.summary.latest;
   }
 

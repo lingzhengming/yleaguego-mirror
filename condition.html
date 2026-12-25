@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f7">
+<title>南四条件战计算器 · 平江立直麻将研习社</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script>(function(){try{var t=localStorage.getItem('__ylg_local__theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="condition.css">
+<script src="viewport-scale.js"></script>
+</head>
+<body>
+<header class="c-nav">
+  <div class="c-nav-inner">
+    <a class="c-brand" href="index.html" aria-label="返回平江立直麻将研习社前台">
+      <span class="c-logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="5" y="5" width="24" height="24" rx="7" fill="currentColor"/><rect x="35" y="5" width="24" height="24" rx="7" fill="currentColor"/><rect x="5" y="35" width="24" height="24" rx="7" fill="currentColor"/><rect x="35" y="35" width="24" height="24" rx="7" fill="#b3382c"/></svg></span>
+      <span class="c-brand-text">平江立直麻将研习社</span>
+    </a>
+    <div class="c-nav-actions">
+      <button type="button" class="c-nav-btn" id="themeBtn" data-action="toggle-theme">夜间</button>
+      <a class="c-nav-back" href="index.html">← 返回前台</a>
+    </div>
+  </div>
+</header>
+
+<main class="c-wrap" id="condApp">
+  <section class="c-hero">
+    <div class="c-hero-main">
+      <p class="c-eyebrow">ALL LAST · 精确离散模拟引擎</p>
+      <h1>南四条件战计算器</h1>
+      <p class="c-lead">支持四家全视角（尾位逆三避四 / 逆二 / 逆一、三位 / 二位 / 一位防守预警），并支持比赛总 PT 逆转推演与自定义顺位马点。</p>
+    </div>
+    <div class="c-mode-seg" role="tablist" aria-label="计算模式">
+      <button type="button" role="tab" class="active" data-mode="game">单局顺位条件</button>
+      <button type="button" role="tab" data-mode="total">比赛总 PT 条件</button>
+    </div>
+  </section>
+
+  <div class="c-layout">
+    <!-- 左栏：场况录入 + 规则设置 -->
+    <section class="c-col-left">
+      <div class="c-panel">
+        <div class="c-panel-head">
+          <h2>当前场况</h2>
+          <div class="c-quick-ops">
+            <button type="button" class="c-mini-btn" data-action="reset-demo">示例场况</button>
+            <button type="button" class="c-mini-btn" data-action="reset-equal">重置原点</button>
+          </div>
+        </div>
+
+        <div class="c-board-meta">
+          <label class="c-meta-field">
+            <span>当前局数</span>
+            <select id="roundSelect" aria-label="当前局数">
+              <option value="S4" selected>南 4 局（北家亲）</option>
+              <option value="W1">西 1 局（东家亲）</option>
+              <option value="W2">西 2 局（南家亲）</option>
+              <option value="W3">西 3 局（西家亲）</option>
+              <option value="W4">西 4 局（北家亲）</option>
+            </select>
+          </label>
+          <div class="c-stepper">
+            <span>本场</span>
+            <div class="c-step-ctrl">
+              <button type="button" data-action="honba-dec" aria-label="减少本场">−</button>
+              <b id="honbaVal">1</b>
+              <button type="button" data-action="honba-inc" aria-label="增加本场">＋</button>
+            </div>
+          </div>
+          <div class="c-stepper">
+            <span>供托（立直棒）</span>
+            <div class="c-step-ctrl">
+              <button type="button" data-action="kyoutaku-dec" aria-label="减少供托">−</button>
+              <b id="kyoutakuVal">1</b>
+              <button type="button" data-action="kyoutaku-inc" aria-label="增加供托">＋</button>
+            </div>
+          </div>
+        </div>
+
+        <p class="c-input-tip">按开局 东 / 南 / 西 / 北 顺序填写（影响同分顺位优先）。输入百位数失焦会自动 ×100（如输 <code>211</code> → <code>21100</code>）；点「立直」可模拟该家宣告立直后的即时变化。</p>
+
+        <div class="seat-inputs" id="seatInputs"></div>
+        <div class="sum-bar" id="sumBar"></div>
+      </div>
+
+      <!-- 规则与顺位马点设置面板 -->
+      <details class="c-panel c-rules-panel" id="rulePanel" open>
+        <summary class="c-panel-head c-summary-head">
+          <h2>规则与顺位马点设置</h2>
+          <span class="c-summary-hint">可自由修改马点 / 头名赏 / 西入线 ▾</span>
+        </summary>
+        <div class="c-rules-body">
+          <div class="c-preset-bar" aria-label="规则预设">
+            <button type="button" class="active" data-preset="pingjiang">平江公式规则</button>
+            <button type="button" data-preset="mleague">M-League</button>
+            <button type="button" data-preset="majsoul">雀魂 / 天凤</button>
+            <button type="button" data-preset="ema">竞技 10-30</button>
+          </div>
+
+          <div class="c-uma-grid">
+            <label class="c-cfg-field"><span>1 位马点</span><input type="number" id="cfgUma1" step="1" value="30"></label>
+            <label class="c-cfg-field"><span>2 位马点</span><input type="number" id="cfgUma2" step="1" value="10"></label>
+            <label class="c-cfg-field"><span>3 位马点</span><input type="number" id="cfgUma3" step="1" value="-5"></label>
+            <label class="c-cfg-field"><span>4 位马点</span><input type="number" id="cfgUma4" step="1" value="-35"></label>
+          </div>
+
+          <div class="c-cfg-grid">
+            <label class="c-cfg-field"><span>原点（起始点）</span><input type="number" id="cfgInitial" step="1000" value="25000"></label>
+            <label class="c-cfg-field"><span>返点（基准点）</span><input type="number" id="cfgReturn" step="1000" value="30000"></label>
+            <label class="c-cfg-field"><span>头名赏（pt）</span><input type="number" id="cfgTopAward" step="1" value="20"></label>
+            <label class="c-cfg-field"><span>西入终局线（0=无）</span><input type="number" id="cfgWestLine" step="1000" value="30000"></label>
+          </div>
+
+          <div class="c-cfg-bottom">
+            <label class="c-check"><input type="checkbox" id="cfgKiriage" checked><span>开启切上满贯（3番60符 / 4番30符按满贯计）</span></label>
+            <label class="c-tie-sel">
+              <span>同分顺位</span>
+              <select id="cfgTieRule">
+                <option value="seat" selected>起家优先（东 &gt; 南 &gt; 西 &gt; 北）</option>
+                <option value="split">平分顺位马点</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- 右栏：实时态势 + 进攻/防守条件结果 -->
+    <section class="c-col-right">
+      <div class="status-banner" id="statusBanner"></div>
+      <div class="results-block" id="attackResults"></div>
+      <div class="results-block" id="defenseResults"></div>
+      <div class="c-footnote">
+        <b>算法说明：</b>引擎直接枚举全部合法立直和牌打点（子家 / 亲家、自摸 / 荣和、主流 20～50 符及罕见高符、满贯至双倍役满）以及 16 种流局听牌组合，逐一模拟和牌后的四家终局点数、顺位马点跃迁与总 PT 排名，杜绝近似公式误差。
+      </div>
+    </section>
+  </div>
+</main>
+
+<script src="condition.js"></script>
+</body>
+</html>
